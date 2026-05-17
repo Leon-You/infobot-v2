@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
+
 from langchain_core.messages import SystemMessage
-from langchain_core.runnables import Runnable
+from langchain_core.runnables import Runnable, RunnableLambda
 
 from app.agent.prompts import build_system_prompt
 from app.agent.state import AgentState
@@ -24,4 +26,13 @@ def make_llm_node(llm: Runnable):
         response = llm.invoke([system_message, *state["messages"]])
         return {"messages": [response], "skills": state["skills"]}
 
-    return call_llm
+    async def acall_llm(state: AgentState) -> AgentState:
+        system_message = SystemMessage(content=build_system_prompt(state["skills"]))
+        messages = [system_message, *state["messages"]]
+        if hasattr(llm, "ainvoke"):
+            response = await llm.ainvoke(messages)
+        else:
+            response = await asyncio.to_thread(llm.invoke, messages)
+        return {"messages": [response], "skills": state["skills"]}
+
+    return RunnableLambda(call_llm, afunc=acall_llm)

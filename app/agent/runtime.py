@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 from langchain_core.messages import AIMessage, HumanMessage
 
 from app.agent.graph import build_agent_graph
@@ -29,9 +31,17 @@ class AgentRuntime:
         return cls(graph)
 
     def handle_user_message(self, content: str) -> str:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(self.ahandle_user_message(content))
+
+        raise RuntimeError("handle_user_message cannot be called from a running event loop; use ahandle_user_message instead")
+
+    async def ahandle_user_message(self, content: str) -> str:
         user_message = HumanMessage(content=content)
         prior_messages = self._memory.list()
-        result = self._graph.invoke({"messages": [*prior_messages, user_message], "skills": []})
+        result = await self._graph.ainvoke({"messages": [*prior_messages, user_message], "skills": []})
         new_messages = result["messages"][len(prior_messages) :]
         self._memory.append(new_messages)
 

@@ -10,3 +10,6 @@ wheels/
 .venv
 
 .env
+
+# Playwright MCP runtime files
+.playwright-mcp/
