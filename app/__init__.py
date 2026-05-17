@@ -1,0 +1,1 @@
+"""Infobot application package."""

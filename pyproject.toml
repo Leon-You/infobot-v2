@@ -8,4 +8,13 @@ dependencies = [
     "langchain-openai>=1.2.1",
     "langgraph>=1.2.0",
     "langsmith>=0.8.4",
+    "pyyaml>=6.0.3",
+]
+
+[project.scripts]
+infobot = "app.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
 ]
