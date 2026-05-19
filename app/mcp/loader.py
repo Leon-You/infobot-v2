@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import Mapping
+from contextlib import AsyncExitStack
 from typing import Any
 
 from langchain_core.tools import BaseTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
+from langchain_mcp_adapters.tools import load_mcp_tools
 
 logger = logging.getLogger(__name__)
 
@@ -15,6 +16,8 @@ def _normalize_server_config(server_config: Mapping[str, Any]) -> dict[str, Any]
     normalized = dict(server_config)
     if "command" in normalized and "url" not in normalized:
         normalized.setdefault("transport", "stdio")
+    if "url" in normalized and "command" not in normalized:
+        normalized.setdefault("transport", "http")
     return normalized
 
 
@@ -34,20 +37,44 @@ def _normalize_mcp_servers(config: Mapping[str, Any]) -> dict[str, dict[str, Any
     return normalized_servers
 
 
-async def aload_mcp_servers(config: Mapping[str, Any]) -> list[BaseTool]:
-    servers = _normalize_mcp_servers(config)
-    if not servers:
-        return []
+class MCPToolSession:
+    def __init__(self, config: Mapping[str, Any]) -> None:
+        self._servers = _normalize_mcp_servers(config)
+        self._client = MultiServerMCPClient(self._servers)
+        self._exit_stack = AsyncExitStack()
+        self._tools: list[BaseTool] = []
+        self._opened = False
 
-    logger.info("MCP servers configured: %s", ", ".join(sorted(servers)))
-    client = MultiServerMCPClient(servers)
-    return await client.get_tools()
+    @property
+    def tools(self) -> list[BaseTool]:
+        return self._tools
+
+    async def open(self) -> list[BaseTool]:
+        if self._opened:
+            return self._tools
+
+        self._opened = True
+        if not self._servers:
+            return []
+
+        logger.info("MCP servers configured: %s", ", ".join(sorted(self._servers)))
+        try:
+            for name in self._servers:
+                session = await self._exit_stack.enter_async_context(
+                    self._client.session(name)
+                )
+                self._tools.extend(await load_mcp_tools(session, server_name=name))
+        except Exception:
+            await self.aclose()
+            raise
+
+        return self._tools
+
+    async def aclose(self) -> None:
+        await self._exit_stack.aclose()
+        self._tools = []
+        self._opened = False
 
 
-def load_mcp_servers(config: Mapping[str, Any]) -> list[BaseTool]:
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(aload_mcp_servers(config))
-
-    raise RuntimeError("load_mcp_servers cannot be called from a running event loop; use aload_mcp_servers instead")
+def create_mcp_tool_session(config: Mapping[str, Any]) -> MCPToolSession:
+    return MCPToolSession(config)

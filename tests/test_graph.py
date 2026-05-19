@@ -1,3 +1,5 @@
+import asyncio
+
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 from langchain_core.tools import tool
@@ -9,10 +11,13 @@ from app.tools.builtin import make_load_skill_body_tool
 
 
 def test_graph_returns_ai_message():
-    llm = RunnableLambda(lambda messages: AIMessage(content="ok"))
+    async def answer(messages):
+        return AIMessage(content="ok")
+
+    llm = RunnableLambda(answer)
     graph = build_agent_graph(llm, SkillRegistry([]))
 
-    result = graph.invoke({"messages": [], "skills": []})
+    result = asyncio.run(graph.ainvoke({"messages": [], "skills": []}))
 
     assert result["messages"][-1].content == "ok"
 
@@ -33,7 +38,7 @@ def test_graph_executes_tool_calls():
             self.bound_tools = tools
             return self
 
-        def invoke(self, messages):
+        async def ainvoke(self, messages):
             self.calls += 1
             if self.calls == 1:
                 return AIMessage(
@@ -53,7 +58,7 @@ def test_graph_executes_tool_calls():
     llm = ToolCallingModel()
     graph = build_agent_graph(llm, SkillRegistry([]), [echo_tool])
 
-    result = graph.invoke({"messages": [], "skills": []})
+    result = asyncio.run(graph.ainvoke({"messages": [], "skills": []}))
 
     assert llm.bound_tools == [echo_tool]
     assert result["messages"][-1].content == "done after from-tool"
@@ -85,7 +90,7 @@ def test_graph_allows_model_to_load_skill_body(tmp_path):
             self.bound_tools = tools
             return self
 
-        def invoke(self, messages):
+        async def ainvoke(self, messages):
             self.calls += 1
             if self.calls == 1:
                 self.first_messages = messages
@@ -107,7 +112,7 @@ def test_graph_allows_model_to_load_skill_body(tmp_path):
     llm = SkillLoadingModel()
     graph = build_agent_graph(llm, skill_registry, [load_skill_body])
 
-    result = graph.invoke({"messages": [], "skills": []})
+    result = asyncio.run(graph.ainvoke({"messages": [], "skills": []}))
 
     first_system_prompt = llm.first_messages[0].content
     assert "- demo: Useful demo skill." in first_system_prompt
