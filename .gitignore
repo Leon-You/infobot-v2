@@ -11,5 +11,8 @@ wheels/
 
 .env
 
+# Local MCP server configuration
+config/mcp.json
+
 # Playwright MCP runtime files
 .playwright-mcp/

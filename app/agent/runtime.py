@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from langchain_core.messages import AIMessage, HumanMessage
 
 from app.agent.graph import build_agent_graph
@@ -10,6 +12,8 @@ from app.mcp.loader import MCPToolSession, create_mcp_tool_session
 from app.skills.loader import load_builtin_skills
 from app.skills.registry import SkillRegistry
 from app.tools.registry import load_builtin_tools
+
+logger = logging.getLogger(__name__)
 
 
 class AgentRuntime:
@@ -26,10 +30,30 @@ class AgentRuntime:
     @classmethod
     async def afrom_settings(cls, settings: Settings) -> "AgentRuntime":
         skills = load_builtin_skills(settings.skills_dir)
+        skill_names = [skill.name for skill in skills]
+        logger.info("Loaded skills: %s", ", ".join(skill_names) if skill_names else "none")
+
         skill_registry = SkillRegistry(skills)
         mcp_session = create_mcp_tool_session(settings.load_mcp_config())
+        mcp_server_names = mcp_session.server_names
+        logger.info(
+            "Loaded MCP servers: %s",
+            ", ".join(mcp_server_names) if mcp_server_names else "none",
+        )
         mcp_tools = await mcp_session.open()
-        tools = [*load_builtin_tools(skill_registry), *mcp_tools]
+        mcp_tool_names = [tool.name for tool in mcp_tools]
+        logger.info(
+            "Loaded MCP tools: %s",
+            ", ".join(mcp_tool_names) if mcp_tool_names else "none",
+        )
+
+        builtin_tools = load_builtin_tools(skill_registry)
+        builtin_tool_names = [tool.name for tool in builtin_tools]
+        logger.info(
+            "Loaded builtin tools: %s",
+            ", ".join(builtin_tool_names) if builtin_tool_names else "none",
+        )
+        tools = [*builtin_tools, *mcp_tools]
 
         try:
             llm = create_chat_model(settings)

@@ -1,6 +1,7 @@
 {
   "mcpServers": {
     "playwright": {
+      "enabled": false,
       "transport": "http",
       "url": "http://localhost:8931/mcp"
     }

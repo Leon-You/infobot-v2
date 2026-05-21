@@ -32,7 +32,17 @@ def _normalize_mcp_servers(config: Mapping[str, Any]) -> dict[str, dict[str, Any
             raise ValueError("MCP server names must be strings")
         if not isinstance(server_config, Mapping):
             raise ValueError(f"MCP server '{name}' config must be an object")
-        normalized_servers[name] = _normalize_server_config(server_config)
+
+        enabled = server_config.get("enabled", True)
+        if not isinstance(enabled, bool):
+            raise ValueError(f"MCP server '{name}' field 'enabled' must be a boolean")
+        if not enabled:
+            logger.info("MCP server disabled: %s", name)
+            continue
+
+        client_config = dict(server_config)
+        client_config.pop("enabled", None)
+        normalized_servers[name] = _normalize_server_config(client_config)
 
     return normalized_servers
 
@@ -49,6 +59,10 @@ class MCPToolSession:
     def tools(self) -> list[BaseTool]:
         return self._tools
 
+    @property
+    def server_names(self) -> list[str]:
+        return list(self._servers)
+
     async def open(self) -> list[BaseTool]:
         if self._opened:
             return self._tools
@@ -63,7 +77,14 @@ class MCPToolSession:
                 session = await self._exit_stack.enter_async_context(
                     self._client.session(name)
                 )
-                self._tools.extend(await load_mcp_tools(session, server_name=name))
+                server_tools = await load_mcp_tools(session, server_name=name)
+                tool_names = [tool.name for tool in server_tools]
+                logger.info(
+                    "Loaded MCP server '%s' tools: %s",
+                    name,
+                    ", ".join(tool_names) if tool_names else "none",
+                )
+                self._tools.extend(server_tools)
         except Exception:
             await self.aclose()
             raise

@@ -74,4 +74,22 @@ MCP server configuration lives in:
 config/mcp.json
 ```
 
+Copy `config/mcp.example.json` to `config/mcp.json` for local setup. The local
+`config/mcp.json` file is git-ignored so each environment can enable or disable
+servers independently.
+
+Each server supports an `enabled` flag. Omitted means enabled.
+
+```json
+{
+  "mcpServers": {
+    "playwright": {
+      "enabled": false,
+      "transport": "http",
+      "url": "http://localhost:8931/mcp"
+    }
+  }
+}
+```
+
 The current `app/mcp` package is a placeholder integration layer. Add concrete MCP client wiring in `app/mcp/loader.py` and conversion to agent tools in `app/mcp/adapter.py`.

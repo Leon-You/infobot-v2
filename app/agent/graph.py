@@ -3,9 +3,9 @@ from __future__ import annotations
 from langchain_core.tools import BaseTool
 from langchain_core.runnables import Runnable
 from langgraph.graph import END, START, StateGraph
-from langgraph.prebuilt import ToolNode, tools_condition
+from langgraph.prebuilt import tools_condition
 
-from app.agent.nodes import make_llm_node, make_load_context_node
+from app.agent.nodes import make_llm_node, make_load_context_node, make_tool_node
 from app.agent.state import AgentState
 from app.skills.registry import SkillRegistry
 
@@ -24,7 +24,7 @@ def build_agent_graph(
     graph.add_node("llm", make_llm_node(llm_with_tools))
 
     if tools:
-        graph.add_node("tools", ToolNode(tools))
+        graph.add_node("tools", make_tool_node(tools))
 
     graph.add_edge(START, "load_context")
     graph.add_edge("load_context", "llm")

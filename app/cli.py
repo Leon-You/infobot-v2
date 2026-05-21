@@ -4,9 +4,11 @@ import asyncio
 
 from app.agent.runtime import AgentRuntime
 from app.config import Settings
+from app.logging import configure_logging
 
 
 def main() -> None:
+    configure_logging()
     asyncio.run(amain())
 
 
