@@ -34,9 +34,11 @@ class BrowserSession:
         self,
         *,
         headless: bool = False,
+        browser_channel: str | None = "chrome",
         playwright_factory: Callable[[], Any] | None = None,
     ) -> None:
         self._headless = headless
+        self._browser_channel = browser_channel
         self._playwright_factory = playwright_factory
         self._playwright_manager: Any | None = None
         self._playwright: Any | None = None
@@ -64,7 +66,10 @@ class BrowserSession:
 
         self._playwright_manager = factory()
         self._playwright = await self._playwright_manager.start()
-        self._browser = await self._playwright.chromium.launch(headless=self._headless)
+        launch_options: dict[str, Any] = {"headless": self._headless}
+        if self._browser_channel is not None:
+            launch_options["channel"] = self._browser_channel
+        self._browser = await self._playwright.chromium.launch(**launch_options)
         self._context = await self._browser.new_context(accept_downloads=False)
 
     async def aclose(self) -> None:
@@ -80,10 +85,12 @@ class BrowserSession:
             await self._browser.close()
             self._browser = None
 
-        if self._playwright_manager is not None:
+        if self._playwright is not None and hasattr(self._playwright, "stop"):
+            await self._playwright.stop()
+        elif self._playwright_manager is not None:
             await self._playwright_manager.stop()
-            self._playwright_manager = None
 
+        self._playwright_manager = None
         self._playwright = None
 
     async def select_page(

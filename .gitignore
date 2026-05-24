@@ -16,3 +16,6 @@ config/mcp.json
 
 # Playwright MCP runtime files
 .playwright-mcp/
+
+# Agent-generated scraper artifacts
+generated/

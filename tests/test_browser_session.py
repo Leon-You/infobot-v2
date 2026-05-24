@@ -105,7 +105,10 @@ async def _test_select_page_creates_and_reuses_current_page():
     assert infos[0].group == "exploration"
     assert infos[0].label == "list"
     assert infos[0].is_current is True
-    assert manager.playwright.chromium.launch_kwargs == {"headless": False}
+    assert manager.playwright.chromium.launch_kwargs == {
+        "channel": "chrome",
+        "headless": False,
+    }
     assert manager.playwright.browser.new_context_kwargs == {"accept_downloads": False}
 
 
