@@ -4,7 +4,7 @@
 
 设计一个 agent 功能，使 agent 能通过控制和探索浏览器页面，找到用户想要的信息在页面中的具体位置，并形成可复用的 Playwright 自动化抓取脚本。
 
-该文档不是设计一个独立 tool，而是设计一个完整的 agent 能力。底层可以有本地 Playwright 执行能力，例如运行 agent 生成的 probe 脚本，但这只是实现手段。功能最终产出是自动化信息抓取脚本。
+该文档不是设计一个独立 tool，而是设计一个完整的 agent 能力。底层可以有本地 Playwright 执行能力，例如运行 agent 生成的受控 Playwright 脚本，但这只是实现手段。功能最终产出是自动化信息抓取脚本。
 
 ## 核心原则
 
@@ -85,11 +85,11 @@ agent 通过 Playwright 控制浏览器页面进行探索。探索可以包括�
 - 验证 selector 匹配数量和文本。
 - 截图辅助判断。
 
-探索脚本可以是 agent 动态生成的 probe。probe 的返回形式不应被底层执行能力固定，应该由 agent 根据当前探索目标决定。
+探索脚本可以是 agent 动态生成的受控 Playwright 脚本。脚本的返回形式不应被底层执行能力固定，应该由 agent 根据当前探索目标决定。
 
 探索脚本返回什么信息、使用什么结构，都由 agent 在脚本里根据当前探索目标定义。
 
-如果结构化返回更适合推理，probe 可以返回候选节点列表：
+如果结构化返回更适合推理，脚本可以返回候选节点列表：
 
 ```json
 {
@@ -104,11 +104,11 @@ agent 通过 Playwright 控制浏览器页面进行探索。探索可以包括�
 }
 ```
 
-如果 agent 需要更细致的信息，probe 也可以返回 raw HTML、某个节点的 `outerHTML`、页面脚本中的 JSON 状态、完整文本或截图路径。
+如果 agent 需要更细致的信息，脚本也可以返回 raw HTML、某个节点的 `outerHTML`、页面脚本中的 JSON 状态、完整文本或截图路径。
 
 ### Python 与浏览器 JS 的分工
 
-agent 生成的 probe 可以使用 Python Playwright 编排浏览器操作，但 DOM 批量分析应优先放到浏览器 JS 侧完成。
+agent 生成的受控 Playwright 脚本可以使用 Python Playwright 编排浏览器操作，但 DOM 批量分析应优先放到浏览器 JS 侧完成。
 
 推荐分工：
 
@@ -236,24 +236,13 @@ agent 生成脚本后，应尝试运行脚本并检查返回结果。
 
 ## Selector 原则
 
-agent 生成或选择 selector 时，应优先考虑稳定性。
+agent 生成或选择 selector 时，应优先考虑稳定性，但不使用固定优先级。
 
-优先级建议：
-
-1. `data-testid`、`data-test`、`data-qa`
-2. 稳定的 `id`
-3. 合适的 ARIA role/name
-4. 语义标签加稳定 class
-5. 文本 locator，主要用于验证或兜底
-6. XPath 兜底
-7. 深层 `nth-child` 只作为最后选择
-
-应该降低这类 selector 的可信度：
-
-- 很长的 hash
-- CSS module 或框架生成 class
-- 深层 `nth-child`
-- 过于通用且匹配很多节点的 class，例如 `.item`、`.content`、`.price`
+- 不在系统提示词里写死 `data-testid > id > ARIA > class...` 这类顺序。
+- 要求 agent 在选择 selector 时显式说明判断依据，例如唯一性、语义贴近程度、是否依赖动态 class、是否容易受布局变化影响。
+- 允许 agent 根据页面实际情况选择 CSS selector、role/name、文本 locator、XPath 或组合策略。
+- 验证重点放在“是否匹配目标字段、匹配数量是否合理、结果是否符合用户语义需求”，而不是是否符合某个预设优先级。
+- 对明显脆弱的 selector 只做提醒，例如深层 nth-child、哈希 class、过度通用 class，但不禁止。
 
 最终脚本最好包含验证逻辑，例如检查 selector 是否唯一、文本是否非空。
 
@@ -371,7 +360,7 @@ opener_page_id
 
 ## 底层执行能力约束
 
-为了支持该 agent 功能，底层可以提供一个受控的 Playwright 执行能力，用来运行 agent 生成的 probe 或验证脚本。
+为了支持该 agent 功能，底层可以提供一个受控的 Playwright 执行能力，用来运行 agent 生成的探索脚本或验证脚本。
 
 这个执行能力不是功能本身，只是 agent 探索页面和验证脚本的手段。
 
@@ -383,7 +372,7 @@ opener_page_id
 - 禁止下载。
 - browser/context 生命周期绑定 agent，不在每次执行时重建。
 - 默认只允许访问初始 URL 同域页面。
-- 如果执行 agent 生成的 Python probe，默认禁止任意 `import`。
+- 如果执行 agent 生成的 Python 脚本，默认禁止任意 `import`。
 - 禁止 `open`、`exec`、`eval`、`compile`、`__import__`。
 - 禁止访问 `os`、`sys`、`subprocess`、`socket`、`pathlib` 等能力。
 - 禁止文件读写。
@@ -404,6 +393,156 @@ ALLOWED_IMPORTS = {
 ```
 
 仍然不允许任意 import。涉及本地文件、系统进程、网络访问和环境信息的模块应继续禁止。
+
+## 当前实现
+
+当前 MVP 已按上面的设计落地为项目内能力，而不是独立爬虫框架。
+
+### 已实现模块
+
+- `app/browser/session.py`
+  - 提供 `BrowserSession`。
+  - browser/context 生命周期绑定 `AgentRuntime`。
+  - 默认使用有头浏览器，即 `headless=False`。
+  - 同一 `BrowserSession` 内复用一个 browser 和一个 context。
+  - 支持 `exploration` 和 `validation` 两个 page group。
+  - 支持 `current`、`fresh`、`page_id` 三种 page 选择模式。
+  - 返回 page 信息：`page_id`、`group`、`label`、`url`、`title`、`opener_page_id`、`is_current`。
+  - 支持关闭 page、清理 group、关闭整个 browser session。
+
+- `app/browser/script_runner.py`
+  - 提供受控脚本执行函数 `run_playwright_script`。
+  - 脚本运行在 async 函数中，可使用 Playwright `page` 变量。
+  - agent 通过给 `result` 变量赋值返回数据。
+  - 支持执行超时和返回 payload 截断。
+  - 禁止 `open`、`exec`、`eval`、`compile`、`__import__`、`globals` 等危险名称。
+  - 禁止 `import`。
+  - 禁止访问 dunder attribute。
+  - 目前尚未实现同域访问限制、截图数量限制和 HTML 快照数量限制。
+
+- `app/scrapers/store.py`
+  - 提供 `save_playwright_scraper`。
+  - 默认保存到 `generated/scrapers/`。
+  - 每个 scraper 保存两个文件：
+    - `<name>.py`：最终 Playwright 抓取脚本。
+    - `<name>.md`：字段定义、URL、前置操作、最近一次验证样例和已知限制。
+
+- `app/agent/prompts.py`
+  - 系统提示词已加入中文 Playwright 抓取工作流。
+  - 要求 agent 按“澄清需求 -> 探索页面 -> 定位结论 -> 生成脚本 -> 验证 -> 保存”的流程工作。
+  - 明确 selector 不使用固定优先级，由 agent 根据页面实际情况分析和说明取舍。
+
+### 已实现 tools
+
+#### `run_playwright_script`
+
+用于页面探索和脚本验证。
+
+参数：
+
+- `script`
+  - 要执行的 async Python 代码片段。
+  - 脚本中可使用 Playwright `page` 变量。
+  - 需要返回的数据应赋值给 `result`。
+  - 批量 DOM 分析推荐使用 `page.evaluate(...)`。
+
+- `group`
+  - page group。
+  - `exploration`：用于页面探索和字段定位。
+  - `validation`：用于运行生成的抓取脚本并验证结果。
+
+- `target`
+  - page 选择模式。
+  - `current`：使用指定 group 当前 page；如果没有则创建。
+  - `fresh`：在指定 group 新建 page。
+  - `page_id`：使用已有 managed page。
+
+- `page_id`
+  - 当 `target="page_id"` 时必填。
+  - 使用上次 tool 返回的 `pages` 列表中的 `page_id`。
+
+- `url`
+  - 可选。
+  - `target="fresh"` 时在新 page 打开该 URL。
+  - `target="current"` 时导航当前 page 到该 URL。
+
+- `label`
+  - 可选的人类可读页面标签，例如 `list_page`、`product_detail`、`validation_page`。
+  - label 只帮助 agent 理解页面身份，稳定句柄仍然是 `page_id`。
+
+- `reset_validation_group`
+  - 只能与 `group="validation"` 一起使用。
+  - 开始一次新的验证尝试时设置为 `true`。
+  - 执行前会清理旧 validation pages，再运行脚本。
+  - 验证失败后页面会保留，便于 agent 继续检查；下一次验证前再清理。
+
+- `timeout_ms`
+  - 脚本执行超时时间，单位毫秒。
+
+- `max_payload_chars`
+  - 返回 JSON 最大字符数。
+  - 超出后会用截断预览替代完整 result。
+
+返回：
+
+```json
+{
+  "ok": true,
+  "result": {},
+  "error": null,
+  "pages": [
+    {
+      "page_id": "page_xxx",
+      "group": "exploration",
+      "label": "list_page",
+      "url": "https://example.com",
+      "title": "Example",
+      "opener_page_id": null,
+      "is_current": true
+    }
+  ]
+}
+```
+
+#### `save_playwright_scraper`
+
+用于保存已经验证通过的最终抓取脚本。
+
+agent 只有在 `run_playwright_script` 验证成功，并且语义上确认返回数据符合用户需求后，才应调用该 tool。
+
+参数：
+
+- `name`
+  - scraper 名称，会被规范化为安全文件名。
+
+- `script`
+  - 最终 Playwright 抓取脚本源码。
+
+- `fields`
+  - 字段定义和字段语义。
+
+- `url`
+  - 页面 URL、URL 模式或页面集合说明。
+
+- `preconditions`
+  - 抓取前置条件，例如关闭 cookie 弹窗、选择地区、登录、切换 tab 等。
+
+- `validation_sample`
+  - 最近一次成功验证结果或摘要。
+
+- `limitations`
+  - 已知限制，例如需要登录、地区依赖、页面结构风险、懒加载等。
+
+返回：
+
+```json
+{
+  "ok": true,
+  "name": "example_scraper",
+  "script_path": ".../generated/scrapers/example_scraper.py",
+  "notes_path": ".../generated/scrapers/example_scraper.md"
+}
+```
 
 ## MVP 范围
 

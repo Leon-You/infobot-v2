@@ -30,3 +30,27 @@ def test_runtime_reuses_conversation_memory():
     assert "first" in second_call_contents
     assert "response-1" in second_call_contents
     assert "second" in second_call_contents
+
+
+def test_runtime_closes_browser_session():
+    class FakeBrowserSession:
+        def __init__(self) -> None:
+            self.closed = False
+
+        async def aclose(self) -> None:
+            self.closed = True
+
+    async def run_test():
+        class AnswerModel:
+            async def ainvoke(self, messages):
+                return AIMessage(content="ok")
+
+        browser_session = FakeBrowserSession()
+        graph = build_agent_graph(AnswerModel(), SkillRegistry([]))
+        runtime = AgentRuntime(graph, browser_session=browser_session)
+
+        await runtime.aclose()
+
+        assert browser_session.closed is True
+
+    asyncio.run(run_test())

@@ -68,10 +68,13 @@ def test_load_skill_body_tool_reports_available_skills(tmp_path: Path):
     assert "Available skills: demo" in result
 
 
-def test_builtin_tools_only_include_skill_body_loader():
+def test_builtin_tools_include_core_tools():
     tools = load_builtin_tools(SkillRegistry([]))
 
-    assert [tool.name for tool in tools] == ["load_skill_body"]
+    assert [tool.name for tool in tools] == [
+        "load_skill_body",
+        "save_playwright_scraper",
+    ]
 
 
 def test_load_builtin_skills_requires_frontmatter(tmp_path: Path):

@@ -5,6 +5,7 @@ import logging
 from langchain_core.messages import AIMessage, HumanMessage
 
 from app.agent.graph import build_agent_graph
+from app.browser.session import BrowserSession
 from app.config import Settings
 from app.llm.factory import create_chat_model
 from app.memory.store import InMemoryConversationStore
@@ -22,10 +23,12 @@ class AgentRuntime:
         graph,
         memory: InMemoryConversationStore | None = None,
         mcp_session: MCPToolSession | None = None,
+        browser_session: BrowserSession | None = None,
     ) -> None:
         self._graph = graph
         self._memory = memory or InMemoryConversationStore()
         self._mcp_session = mcp_session
+        self._browser_session = browser_session
 
     @classmethod
     async def afrom_settings(cls, settings: Settings) -> "AgentRuntime":
@@ -47,7 +50,8 @@ class AgentRuntime:
             ", ".join(mcp_tool_names) if mcp_tool_names else "none",
         )
 
-        builtin_tools = load_builtin_tools(skill_registry)
+        browser_session = BrowserSession()
+        builtin_tools = load_builtin_tools(skill_registry, browser_session)
         builtin_tool_names = [tool.name for tool in builtin_tools]
         logger.info(
             "Loaded builtin tools: %s",
@@ -59,12 +63,15 @@ class AgentRuntime:
             llm = create_chat_model(settings)
             graph = build_agent_graph(llm, skill_registry, tools)
         except Exception:
+            await browser_session.aclose()
             await mcp_session.aclose()
             raise
 
-        return cls(graph, mcp_session=mcp_session)
+        return cls(graph, mcp_session=mcp_session, browser_session=browser_session)
 
     async def aclose(self) -> None:
+        if self._browser_session is not None:
+            await self._browser_session.aclose()
         if self._mcp_session is not None:
             await self._mcp_session.aclose()
 
