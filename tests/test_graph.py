@@ -121,3 +121,50 @@ def test_graph_allows_model_to_load_skill_body(tmp_path):
     assert llm.bound_tools == [load_skill_body]
     assert "Follow these steps." in llm.second_messages[-1].content
     assert result["messages"][-1].content.startswith("loaded Skill: demo")
+
+
+def test_graph_reflects_after_failed_playwright_script():
+    @tool("run_playwright_script")
+    def run_playwright_script() -> str:
+        """Run a script."""
+
+        return '{"ok": false, "error": {"type": "TimeoutError", "message": ""}}'
+
+    class ReflectingModel:
+        def __init__(self) -> None:
+            self.calls = []
+            self.bound_tools = []
+
+        def bind_tools(self, tools):
+            self.bound_tools = tools
+            return self
+
+        async def ainvoke(self, messages):
+            self.calls.append(messages)
+            system_content = messages[0].content
+            if "调试一次失败的 run_playwright_script" in system_content:
+                return AIMessage(content="反思：页面等待超时。下一步改用更稳定的等待条件。")
+
+            if len(self.calls) == 1:
+                return AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "run_playwright_script",
+                            "args": {},
+                            "id": "call-1",
+                            "type": "tool_call",
+                        }
+                    ],
+                )
+
+            return AIMessage(content="done after reflection")
+
+    llm = ReflectingModel()
+    graph = build_agent_graph(llm, SkillRegistry([]), [run_playwright_script])
+
+    result = asyncio.run(graph.ainvoke({"messages": [], "skills": []}))
+    contents = [message.content for message in result["messages"]]
+
+    assert "反思：页面等待超时。下一步改用更稳定的等待条件。" in contents
+    assert result["messages"][-1].content == "done after reflection"

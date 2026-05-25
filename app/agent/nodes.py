@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 
-from langchain_core.messages import AIMessage, SystemMessage
+from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool
 from langgraph.prebuilt import ToolNode
@@ -46,6 +47,31 @@ def make_llm_node(llm: Runnable):
     return acall_llm
 
 
+def make_reflection_node(llm: Runnable):
+    async def areflect(state: AgentState) -> AgentState:
+        system_message = SystemMessage(
+            content=(
+                "你正在调试一次失败的 run_playwright_script 调用。"
+                "请用中文输出一段简短、明确的反思，必须包含："
+                "1. 当前失败现象；2. 最可能的问题原因；3. 下一步准备如何调整。"
+                "不要调用工具，不要给最终结论，只为下一轮脚本迭代建立判断依据。"
+            )
+        )
+        messages = [system_message, *state["messages"]]
+        if hasattr(llm, "ainvoke"):
+            response = await llm.ainvoke(messages)
+        else:
+            response = await asyncio.to_thread(llm.invoke, messages)
+
+        if isinstance(response, AIMessage) and response.tool_calls:
+            response = AIMessage(content=str(response.content))
+
+        logger.info("Generated reflection after failed run_playwright_script")
+        return {"messages": [response], "skills": state["skills"]}
+
+    return areflect
+
+
 def make_tool_node(tools: list[BaseTool]):
     tool_node = ToolNode(tools)
 
@@ -66,3 +92,19 @@ def make_tool_node(tools: list[BaseTool]):
         return result
 
     return acall_tools
+
+
+def should_reflect_after_tools(state: AgentState) -> str:
+    for message in reversed(state["messages"]):
+        if not isinstance(message, ToolMessage):
+            break
+        if message.name != "run_playwright_script":
+            continue
+        try:
+            payload = json.loads(str(message.content))
+        except json.JSONDecodeError:
+            continue
+        if payload.get("ok") is False:
+            return "reflect"
+
+    return "llm"

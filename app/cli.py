@@ -14,7 +14,10 @@ def main() -> None:
 
 async def amain() -> None:
     settings = Settings.from_env()
-    runtime = await AgentRuntime.afrom_settings(settings)
+    runtime = await AgentRuntime.afrom_settings(
+        settings,
+        progress_callback=lambda message: print(f"\n{message}\n"),
+    )
 
     print("Infobot CLI. Type /exit to quit.")
 

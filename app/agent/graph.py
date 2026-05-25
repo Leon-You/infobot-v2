@@ -5,7 +5,13 @@ from langchain_core.runnables import Runnable
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import tools_condition
 
-from app.agent.nodes import make_llm_node, make_load_context_node, make_tool_node
+from app.agent.nodes import (
+    make_llm_node,
+    make_load_context_node,
+    make_reflection_node,
+    make_tool_node,
+    should_reflect_after_tools,
+)
 from app.agent.state import AgentState
 from app.skills.registry import SkillRegistry
 
@@ -25,13 +31,19 @@ def build_agent_graph(
 
     if tools:
         graph.add_node("tools", make_tool_node(tools))
+        graph.add_node("reflect", make_reflection_node(llm))
 
     graph.add_edge(START, "load_context")
     graph.add_edge("load_context", "llm")
 
     if tools:
         graph.add_conditional_edges("llm", tools_condition)
-        graph.add_edge("tools", "llm")
+        graph.add_conditional_edges(
+            "tools",
+            should_reflect_after_tools,
+            {"reflect": "reflect", "llm": "llm"},
+        )
+        graph.add_edge("reflect", "llm")
     else:
         graph.add_edge("llm", END)
 

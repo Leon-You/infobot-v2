@@ -1,6 +1,7 @@
 import asyncio
 
 from langchain_core.messages import AIMessage
+from langchain_core.tools import tool
 
 from app.agent.graph import build_agent_graph
 from app.agent.runtime import AgentRuntime
@@ -54,3 +55,47 @@ def test_runtime_closes_browser_session():
         assert browser_session.closed is True
 
     asyncio.run(run_test())
+
+
+def test_runtime_emits_reflection_progress():
+    @tool("run_playwright_script")
+    def run_playwright_script() -> str:
+        """Run a script."""
+
+        return '{"ok": false, "error": {"type": "TimeoutError", "message": "slow"}}'
+
+    class ReflectingModel:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def bind_tools(self, tools):
+            return self
+
+        async def ainvoke(self, messages):
+            if "调试一次失败的 run_playwright_script" in messages[0].content:
+                return AIMessage(content="反思：等待条件不稳定，下一步改用 DOM 标记。")
+
+            self.calls += 1
+            if self.calls == 1:
+                return AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "run_playwright_script",
+                            "args": {},
+                            "id": "call-1",
+                            "type": "tool_call",
+                        }
+                    ],
+                )
+
+            return AIMessage(content="done")
+
+    progress_messages = []
+    graph = build_agent_graph(ReflectingModel(), SkillRegistry([]), [run_playwright_script])
+    runtime = AgentRuntime(graph, progress_callback=progress_messages.append)
+
+    response = asyncio.run(runtime.ahandle_user_message("抓取页面"))
+
+    assert response == "done"
+    assert progress_messages == ["反思：等待条件不稳定，下一步改用 DOM 标记。"]

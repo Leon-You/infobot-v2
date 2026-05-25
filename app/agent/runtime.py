@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
 from app.agent.graph import build_agent_graph
 from app.browser.session import BrowserSession
@@ -24,14 +25,20 @@ class AgentRuntime:
         memory: InMemoryConversationStore | None = None,
         mcp_session: MCPToolSession | None = None,
         browser_session: BrowserSession | None = None,
+        progress_callback: Callable[[str], None] | None = None,
     ) -> None:
         self._graph = graph
         self._memory = memory or InMemoryConversationStore()
         self._mcp_session = mcp_session
         self._browser_session = browser_session
+        self._progress_callback = progress_callback
 
     @classmethod
-    async def afrom_settings(cls, settings: Settings) -> "AgentRuntime":
+    async def afrom_settings(
+        cls,
+        settings: Settings,
+        progress_callback: Callable[[str], None] | None = None,
+    ) -> "AgentRuntime":
         skills = load_builtin_skills(settings.skills_dir)
         skill_names = [skill.name for skill in skills]
         logger.info("Loaded skills: %s", ", ".join(skill_names) if skill_names else "none")
@@ -67,7 +74,12 @@ class AgentRuntime:
             await mcp_session.aclose()
             raise
 
-        return cls(graph, mcp_session=mcp_session, browser_session=browser_session)
+        return cls(
+            graph,
+            mcp_session=mcp_session,
+            browser_session=browser_session,
+            progress_callback=progress_callback,
+        )
 
     async def aclose(self) -> None:
         if self._browser_session is not None:
@@ -78,9 +90,11 @@ class AgentRuntime:
     async def ahandle_user_message(self, content: str) -> str:
         user_message = HumanMessage(content=content)
         prior_messages = self._memory.list()
-        result = await self._graph.ainvoke(
-            {"messages": [*prior_messages, user_message], "skills": []}
-        )
+        input_state = {"messages": [*prior_messages, user_message], "skills": []}
+        if self._progress_callback is None or not hasattr(self._graph, "astream"):
+            result = await self._graph.ainvoke(input_state)
+        else:
+            result = await self._astream_with_progress(input_state)
         new_messages = result["messages"][len(prior_messages) :]
         self._memory.append(new_messages)
 
@@ -89,3 +103,28 @@ class AgentRuntime:
                 return str(message.content)
 
         return ""
+
+    async def _astream_with_progress(self, input_state: dict) -> dict:
+        messages: list[BaseMessage] = list(input_state["messages"])
+        skills = input_state["skills"]
+
+        async for update in self._graph.astream(input_state, stream_mode="updates"):
+            if not isinstance(update, dict):
+                continue
+            for node_name, node_state in update.items():
+                if not isinstance(node_state, dict):
+                    continue
+
+                node_messages = node_state.get("messages") or []
+                if node_messages:
+                    messages.extend(node_messages)
+
+                if "skills" in node_state:
+                    skills = node_state["skills"]
+
+                if node_name == "reflect":
+                    for message in node_messages:
+                        if isinstance(message, AIMessage) and str(message.content).strip():
+                            self._progress_callback(str(message.content))
+
+        return {"messages": messages, "skills": skills}
