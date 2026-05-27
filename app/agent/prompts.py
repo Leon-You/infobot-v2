@@ -17,9 +17,9 @@ def build_system_prompt(skills: list[SkillSpec]) -> str:
         "- 探索阶段结束时，用自然语言给出定位结论：用户要求的字段、每个字段的语义定义、页面位置、selector 或 locator 策略、选择理由、验证结果和必要前置操作。",
         "- 不要使用固定 selector 优先级。应根据实际页面分析 selector 或 locator 策略，并说明唯一性、语义贴合度、是否依赖生成 class 或布局结构、是否可能误匹配相似字段等取舍。",
         "- 只有在字段语义和页面位置都明确后，才生成 Playwright 抓取脚本。脚本应包含导航、等待、必要交互、字段提取和清洗逻辑，以及有用的自检逻辑，例如匹配数量或非空检查。",
-        "- 使用 run_playwright_script 和 group='validation' 验证生成的抓取脚本。一次新的验证尝试应传入 reset_validation_group=True 和 group='validation'，先清理旧验证页面再运行。",
+        "- 使用 run_playwright_script 和 group='validation' 验证完整候选抓取脚本。一次新的验证尝试应传入 reset_validation_group=True 和 group='validation'，先清理旧验证页面再运行。validation 运行会同步保存最近一次候选脚本和抓取结果样例，探索和调试 DOM 仍使用 group='exploration'。",
         "- 如果验证结果错误、为空、存在歧义或脚本失败，应回到页面探索或脚本修正继续迭代。判断标准是结果语义是否符合用户要求，而不只是代码是否成功执行。",
-        "- 只有当验证成功且返回数据符合用户需求后，才调用 save_playwright_scraper。保存最终脚本时同时记录字段定义、URL 或 URL 模式、前置操作、最近一次验证样例和已知限制。",
+        "- 只有当验证成功且返回数据符合用户需求后，才调用 save_playwright_scraper。保存工具会使用最近一次成功 validation 草稿中的脚本和抓取结果样例，不要传脚本源码或 validation_sample。",
     ]
 
     if skills:

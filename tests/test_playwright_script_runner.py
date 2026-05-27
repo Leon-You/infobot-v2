@@ -3,6 +3,7 @@ import json
 
 from app.browser.script_runner import run_playwright_script
 from app.browser.session import BrowserPageInfo
+from app.scrapers.drafts import ScraperDraftStore
 from app.skills.registry import SkillRegistry
 from app.tools.registry import load_builtin_tools
 
@@ -192,6 +193,66 @@ async def _test_run_playwright_script_tool_returns_json():
 
 def test_run_playwright_script_tool_returns_json():
     asyncio.run(_test_run_playwright_script_tool_returns_json())
+
+
+async def _test_run_playwright_script_tool_saves_validation_draft(tmp_path):
+    session = FakeScriptSession()
+    draft_store = ScraperDraftStore(tmp_path)
+    tools = load_builtin_tools(
+        SkillRegistry([]),
+        browser_session=session,
+        draft_store=draft_store,
+    )
+    script_tool = next(tool for tool in tools if tool.name == "run_playwright_script")
+
+    raw_response = await script_tool.ainvoke(
+        {
+            "script": "result = {'title': await page.title()}",
+            "group": "validation",
+            "target": "fresh",
+            "url": "https://example.com/validation",
+            "label": "validation_page",
+        }
+    )
+    response = json.loads(raw_response)
+
+    assert response["ok"] is True
+    draft = draft_store.load_validated()
+    assert draft.script == "result = {'title': await page.title()}\n"
+    assert draft.result == {"title": "Fake Title"}
+    assert draft.meta["url"] == "https://example.com/validation"
+
+
+def test_run_playwright_script_tool_saves_validation_draft(tmp_path):
+    asyncio.run(_test_run_playwright_script_tool_saves_validation_draft(tmp_path))
+
+
+async def _test_run_playwright_script_tool_does_not_save_exploration_draft(tmp_path):
+    session = FakeScriptSession()
+    draft_store = ScraperDraftStore(tmp_path)
+    tools = load_builtin_tools(
+        SkillRegistry([]),
+        browser_session=session,
+        draft_store=draft_store,
+    )
+    script_tool = next(tool for tool in tools if tool.name == "run_playwright_script")
+
+    await script_tool.ainvoke(
+        {
+            "script": "result = {'title': await page.title()}",
+            "group": "exploration",
+            "target": "fresh",
+            "url": "https://example.com/exploration",
+        }
+    )
+
+    assert not draft_store.script_path.exists()
+    assert not draft_store.result_path.exists()
+    assert not draft_store.meta_path.exists()
+
+
+def test_run_playwright_script_tool_does_not_save_exploration_draft(tmp_path):
+    asyncio.run(_test_run_playwright_script_tool_does_not_save_exploration_draft(tmp_path))
 
 
 def test_run_playwright_script_tool_documents_arguments():

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from langchain_core.tools import BaseTool
 from langchain_core.runnables import Runnable
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import tools_condition
 
@@ -20,6 +21,7 @@ def build_agent_graph(
     llm: Runnable,
     skill_registry: SkillRegistry,
     tools: list[BaseTool] | None = None,
+    checkpointer: BaseCheckpointSaver | None = None,
 ):
     tools = tools or []
     llm_with_tools = llm.bind_tools(tools) if tools and hasattr(llm, "bind_tools") else llm
@@ -47,4 +49,4 @@ def build_agent_graph(
     else:
         graph.add_edge("llm", END)
 
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)

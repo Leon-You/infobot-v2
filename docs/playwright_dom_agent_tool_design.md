@@ -508,15 +508,14 @@ ALLOWED_IMPORTS = {
 
 用于保存已经验证通过的最终抓取脚本。
 
-agent 只有在 `run_playwright_script` 验证成功，并且语义上确认返回数据符合用户需求后，才应调用该 tool。
+agent 只有在 `run_playwright_script` 使用 `group="validation"` 验证成功，并且语义上确认返回数据符合用户需求后，才应调用该 tool。
+
+`run_playwright_script` 在 validation 组运行时会同步保存最近一次候选抓取脚本和抓取结果样例。`save_playwright_scraper` 不再接收脚本源码或验证样例，而是读取最近一次成功 validation 草稿。保存前该 tool 会通过 LangGraph `interrupt` 暂停执行，向用户展示最新抓取结果例子，并等待用户输入 `y`、`n` 或修改意见；运行时用 `Command(resume=...)` 恢复原 tool 调用。
 
 参数：
 
 - `name`
   - scraper 名称，会被规范化为安全文件名。
-
-- `script`
-  - 最终 Playwright 抓取脚本源码。
 
 - `fields`
   - 字段定义和字段语义。
@@ -526,9 +525,6 @@ agent 只有在 `run_playwright_script` 验证成功，并且语义上确认返�
 
 - `preconditions`
   - 抓取前置条件，例如关闭 cookie 弹窗、选择地区、登录、切换 tab 等。
-
-- `validation_sample`
-  - 最近一次成功验证结果或摘要。
 
 - `limitations`
   - 已知限制，例如需要登录、地区依赖、页面结构风险、懒加载等。

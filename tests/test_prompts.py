@@ -13,6 +13,8 @@ def test_system_prompt_describes_playwright_scraping_workflow():
     assert "group='validation'" in prompt
     assert "reset_validation_group=True" in prompt
     assert "只有当验证成功且返回数据符合用户需求后" in prompt
+    assert "不要传脚本源码或 validation_sample" in prompt
+    assert "保存前系统会要求用户确认" in prompt
     assert "save_playwright_scraper" in prompt
 
 

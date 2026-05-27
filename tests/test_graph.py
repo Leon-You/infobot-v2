@@ -3,11 +3,14 @@ import asyncio
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 from langchain_core.tools import tool
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
 
 from app.agent.graph import build_agent_graph
+from app.scrapers.drafts import ScraperDraftStore
 from app.skills.loader import load_builtin_skills
 from app.skills.registry import SkillRegistry
-from app.tools.builtin import make_load_skill_body_tool
+from app.tools.builtin import make_load_skill_body_tool, make_save_playwright_scraper_tool
 
 
 def test_graph_returns_ai_message():
@@ -168,3 +171,62 @@ def test_graph_reflects_after_failed_playwright_script():
 
     assert "反思：页面等待超时。下一步改用更稳定的等待条件。" in contents
     assert result["messages"][-1].content == "done after reflection"
+
+
+def test_graph_interrupts_save_tool_for_user_approval(tmp_path):
+    draft_store = ScraperDraftStore(tmp_path)
+    draft_store.save_validation(
+        script="result = {'price': '$10'}",
+        response={"ok": True, "result": {"price": "$10"}, "error": None, "pages": []},
+    )
+    save_tool = make_save_playwright_scraper_tool(tmp_path / "scrapers", draft_store)
+
+    class SavingModel:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def bind_tools(self, tools):
+            return self
+
+        async def ainvoke(self, messages):
+            self.calls += 1
+            if self.calls == 1:
+                return AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "save_playwright_scraper",
+                            "args": {
+                                "name": "Price Scraper",
+                                "fields": "price",
+                                "url": "https://example.com",
+                                "preconditions": "None",
+                            },
+                            "id": "call-1",
+                            "type": "tool_call",
+                        }
+                    ],
+                )
+
+            return AIMessage(content="waiting for approval")
+
+    graph = build_agent_graph(
+        SavingModel(),
+        SkillRegistry([]),
+        [save_tool],
+        InMemorySaver(),
+    )
+    config = {"configurable": {"thread_id": "save-approval"}}
+
+    interrupted = asyncio.run(graph.ainvoke({"messages": [], "skills": []}, config=config))
+
+    interrupt_value = interrupted["__interrupt__"][0].value
+    assert "最新抓取结果例子" in interrupt_value["message"]
+    assert '"price": "$10"' in interrupt_value["message"]
+
+    resumed = asyncio.run(
+        graph.ainvoke(Command(resume={"type": "approve"}), config=config)
+    )
+
+    assert resumed["messages"][-1].content == "waiting for approval"
+    assert (tmp_path / "scrapers" / "price_scraper.py").exists()

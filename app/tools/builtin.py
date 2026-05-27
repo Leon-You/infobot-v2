@@ -5,9 +5,12 @@ from pathlib import Path
 from typing import Literal
 
 from langchain_core.tools import BaseTool, tool
+from langgraph.errors import GraphInterrupt
+from langgraph.types import interrupt
 
 from app.browser.script_runner import run_playwright_script as execute_playwright_script
 from app.browser.session import BrowserSession
+from app.scrapers.drafts import ScraperDraftStore
 from app.scrapers.store import DEFAULT_SCRAPER_DIR
 from app.scrapers.store import save_playwright_scraper as write_playwright_scraper
 from app.skills.registry import SkillRegistry
@@ -32,7 +35,10 @@ def make_load_skill_body_tool(skill_registry: SkillRegistry) -> BaseTool:
     return load_skill_body
 
 
-def make_run_playwright_script_tool(browser_session: BrowserSession) -> BaseTool:
+def make_run_playwright_script_tool(
+    browser_session: BrowserSession,
+    draft_store: ScraperDraftStore | None = None,
+) -> BaseTool:
     @tool("run_playwright_script")
     async def run_playwright_script(
         script: str,
@@ -94,6 +100,23 @@ def make_run_playwright_script_tool(browser_session: BrowserSession) -> BaseTool
             timeout_ms=timeout_ms,
             max_payload_chars=max_payload_chars,
         )
+        if group == "validation" and draft_store is not None:
+            pages = response.get("pages") or []
+            current_page = next(
+                (
+                    page
+                    for page in pages
+                    if page.get("group") == "validation" and page.get("is_current")
+                ),
+                None,
+            )
+            draft_store.save_validation(
+                script=script,
+                response=response,
+                url=url or (current_page or {}).get("url"),
+                label=label or (current_page or {}).get("label"),
+                page_id=page_id or (current_page or {}).get("page_id"),
+            )
         return json.dumps(response, ensure_ascii=False, default=str)
 
     return run_playwright_script
@@ -101,30 +124,30 @@ def make_run_playwright_script_tool(browser_session: BrowserSession) -> BaseTool
 
 def make_save_playwright_scraper_tool(
     scraper_dir: Path = DEFAULT_SCRAPER_DIR,
+    draft_store: ScraperDraftStore | None = None,
 ) -> BaseTool:
     @tool("save_playwright_scraper")
     def save_playwright_scraper(
         name: str,
-        script: str,
         fields: str,
         url: str,
         preconditions: str,
-        validation_sample: str,
         limitations: str = "",
     ) -> str:
-        """Save a validated Playwright scraper and its extraction notes.
+        """Save the latest successful validation Playwright scraper draft.
 
-        Use this only after the scraper has run successfully and the returned
-        data matches the user's requested information.
+        Use this only after running the complete candidate scraper through
+        run_playwright_script with group="validation" and confirming the
+        returned data matches the user's requested information. The saved
+        script and validation sample are loaded from the latest successful
+        validation draft; do not pass script source or validation output here.
 
         Args:
             name: Short scraper name. It is normalized into a safe file name.
-            script: Final Playwright scraper source code to save.
             fields: Field definitions and meanings confirmed with the user.
             url: Source URL, URL pattern, or page set this scraper targets.
             preconditions: Required setup or page actions, such as closing a
                 cookie banner, selecting a region, logging in, or opening a tab.
-            validation_sample: Latest successful validation output or summary.
             limitations: Known limits, assumptions, login requirements,
                 locale dependencies, or page structure risks.
 
@@ -134,9 +157,69 @@ def make_save_playwright_scraper_tool(
         """
 
         try:
+            if draft_store is None:
+                raise RuntimeError("Scraper draft store is not configured")
+            draft = draft_store.load_validated()
+            validation_sample = json.dumps(
+                draft.result,
+                ensure_ascii=False,
+                indent=2,
+                default=str,
+            )
+            decision = interrupt(
+                {
+                    "action": "save_playwright_scraper",
+                    "message": (
+                        "脚本验证已通过，是否保存这个抓取脚本？\n\n"
+                        f"名称：{name}\n"
+                        f"URL：{url}\n"
+                        f"字段：{fields}\n"
+                        f"草稿脚本：{draft.script_path}\n\n"
+                        "最新抓取结果例子：\n"
+                        f"{_preview_validation_sample(validation_sample)}\n\n"
+                        "输入 y 保存，n 不保存，或输入修改意见。"
+                    ),
+                    "name": name,
+                    "fields": fields,
+                    "url": url,
+                    "preconditions": preconditions,
+                    "limitations": limitations,
+                    "draft_script_path": str(draft.script_path),
+                    "latest_result_path": str(draft.result_path),
+                    "validation_sample": _preview_validation_sample(validation_sample),
+                }
+            )
+            if isinstance(decision, dict):
+                decision_type = decision.get("type")
+                feedback = str(decision.get("feedback", "")).strip()
+            else:
+                decision_type = "approve" if decision is True else "reject"
+                feedback = ""
+
+            if decision_type == "reject":
+                return json.dumps(
+                    {
+                        "ok": False,
+                        "cancelled": True,
+                        "message": "用户拒绝保存脚本。",
+                    },
+                    ensure_ascii=False,
+                )
+            if decision_type == "edit":
+                return json.dumps(
+                    {
+                        "ok": False,
+                        "cancelled": True,
+                        "message": f"用户没有确认保存，并提出修改意见：{feedback}",
+                    },
+                    ensure_ascii=False,
+                )
+            if decision_type != "approve":
+                raise ValueError(f"Unsupported save approval decision: {decision_type}")
+
             saved = write_playwright_scraper(
                 name=name,
-                script=script,
+                script=draft.script,
                 fields=fields,
                 url=url,
                 preconditions=preconditions,
@@ -150,6 +233,8 @@ def make_save_playwright_scraper_tool(
                 "script_path": str(saved.script_path),
                 "notes_path": str(saved.notes_path),
             }
+        except GraphInterrupt:
+            raise
         except Exception as exc:
             response = {
                 "ok": False,
@@ -162,3 +247,9 @@ def make_save_playwright_scraper_tool(
         return json.dumps(response, ensure_ascii=False, default=str)
 
     return save_playwright_scraper
+
+
+def _preview_validation_sample(validation_sample: str, max_chars: int = 4_000) -> str:
+    if len(validation_sample) <= max_chars:
+        return validation_sample
+    return validation_sample[:max_chars] + "\n...（已截断）"
