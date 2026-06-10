@@ -16,7 +16,7 @@ async def _handle_messages(runtime: AgentRuntime) -> None:
     assert await runtime.ahandle_user_message("second") == "response-2"
 
 
-def test_runtime_reuses_conversation_memory():
+def test_runtime_reuses_checkpoint_conversation_state():
     seen_messages = []
 
     class RecordingModel:
@@ -24,7 +24,7 @@ def test_runtime_reuses_conversation_memory():
             seen_messages.append(messages)
             return AIMessage(content=f"response-{len(seen_messages)}")
 
-    graph = build_agent_graph(RecordingModel(), SkillRegistry([]))
+    graph = build_agent_graph(RecordingModel(), SkillRegistry([]), checkpointer=InMemorySaver())
     runtime = AgentRuntime(graph)
 
     asyncio.run(_handle_messages(runtime))

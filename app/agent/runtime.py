@@ -12,7 +12,6 @@ from app.agent.graph import build_agent_graph
 from app.browser.session import BrowserSession
 from app.config import Settings
 from app.llm.factory import create_chat_model
-from app.memory.store import InMemoryConversationStore
 from app.mcp.loader import MCPToolSession, create_mcp_tool_session
 from app.scrapers.drafts import ScraperDraftStore
 from app.skills.loader import load_builtin_skills
@@ -26,13 +25,11 @@ class AgentRuntime:
     def __init__(
         self,
         graph,
-        memory: InMemoryConversationStore | None = None,
         mcp_session: MCPToolSession | None = None,
         browser_session: BrowserSession | None = None,
         progress_callback: Callable[[str], None] | None = None,
     ) -> None:
         self._graph = graph
-        self._memory = memory or InMemoryConversationStore()
         self._mcp_session = mcp_session
         self._browser_session = browser_session
         self._progress_callback = progress_callback
@@ -102,12 +99,10 @@ class AgentRuntime:
             if interrupt_message is not None:
                 self._pending_interrupt = True
                 return interrupt_message
-            self._append_new_messages(result)
             return self._latest_ai_content(result)
 
         user_message = HumanMessage(content=content)
-        prior_messages = self._memory.list()
-        input_state = {"messages": [*prior_messages, user_message], "skills": []}
+        input_state = {"messages": [user_message], "skills": []}
         config = self._graph_config()
         if self._progress_callback is None or not hasattr(self._graph, "astream"):
             result = await self._graph.ainvoke(input_state, config=config)
@@ -119,15 +114,14 @@ class AgentRuntime:
             self._pending_interrupt = True
             return interrupt_message
 
-        self._append_new_messages(result, prior_messages_count=len(prior_messages))
         return self._latest_ai_content(result)
 
     async def _astream_with_progress(self, input_state: dict | Command, config: dict) -> dict:
         if isinstance(input_state, dict):
-            messages: list[BaseMessage] = list(input_state["messages"])
+            messages: list[BaseMessage] = []
             skills = input_state["skills"]
         else:
-            messages = self._memory.list()
+            messages = []
             skills = []
 
         async for update in self._graph.astream(input_state, config=config, stream_mode="updates"):
@@ -164,16 +158,6 @@ class AgentRuntime:
 
     def _graph_config(self) -> dict:
         return {"configurable": {"thread_id": self._thread_id}}
-
-    def _append_new_messages(
-        self,
-        result: dict,
-        prior_messages_count: int | None = None,
-    ) -> None:
-        messages = result.get("messages") or []
-        if prior_messages_count is None:
-            prior_messages_count = len(self._memory.list())
-        self._memory.append(messages[prior_messages_count:])
 
     def _latest_ai_content(self, result: dict) -> str:
         for message in reversed(result.get("messages") or []):
