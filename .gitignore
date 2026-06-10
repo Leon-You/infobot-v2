@@ -19,3 +19,6 @@ config/mcp.json
 
 # Agent-generated scraper artifacts
 generated/
+
+# Local workspace database
+data/

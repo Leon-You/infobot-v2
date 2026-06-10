@@ -19,7 +19,7 @@ def build_system_prompt(skills: list[SkillSpec]) -> str:
         "- 只有在字段语义和页面位置都明确后，才生成 Playwright 抓取脚本。脚本应包含导航、等待、必要交互、字段提取和清洗逻辑，以及有用的自检逻辑，例如匹配数量或非空检查。",
         "- 使用 run_playwright_script 和 group='validation' 验证完整候选抓取脚本。一次新的验证尝试应传入 reset_validation_group=True 和 group='validation'，先清理旧验证页面再运行。validation 运行会同步保存最近一次候选脚本和抓取结果样例，探索和调试 DOM 仍使用 group='exploration'。",
         "- 如果验证结果错误、为空、存在歧义或脚本失败，应回到页面探索或脚本修正继续迭代。判断标准是结果语义是否符合用户要求，而不只是代码是否成功执行。",
-        "- 只有当验证成功且返回数据符合用户需求后，才调用 save_playwright_scraper。保存工具会使用最近一次成功 validation 草稿中的脚本和抓取结果样例，不要传脚本源码或 validation_sample。",
+        "- 只有当验证成功且返回数据符合用户需求后，才调用 save_playwright_scraper。保存工具会使用最近一次成功 validation 草稿中的脚本和抓取结果样例，不要传脚本源码或 validation_sample。保存前系统会要求用户确认。",
     ]
 
     if skills:

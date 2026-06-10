@@ -38,6 +38,30 @@ or:
 uv run python main.py
 ```
 
+Start the local web workspace:
+
+```bash
+uv run infobot-web
+```
+
+Then open:
+
+```text
+http://127.0.0.1:8000
+```
+
+The web workspace keeps the Infobot agent console fixed on the left and shows
+management pages on the right:
+
+- Overview dashboard
+- Information sources, backed by saved Playwright scraper scripts
+- Interval-based scheduled jobs
+- Run history
+
+Saved scraper files under `generated/scrapers/*.py` are synchronized into the
+information source list. The first version stores workspace metadata in
+`data/infobot.sqlite`.
+
 ## Skills
 
 Built-in skills live under:

@@ -36,6 +36,10 @@ class AgentRuntime:
         self._thread_id = uuid4().hex
         self._pending_interrupt = False
 
+    @property
+    def pending_interrupt(self) -> bool:
+        return self._pending_interrupt
+
     @classmethod
     async def afrom_settings(
         cls,

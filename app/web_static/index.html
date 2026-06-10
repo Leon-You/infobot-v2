@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Infobot Workspace</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div>
+          <div class="brand">Infobot</div>
+          <div class="subtitle">Agent 驱动的数据抓取工作台</div>
+        </div>
+        <div class="status-pill" id="globalStatus">Ready</div>
+      </header>
+
+      <main class="layout">
+        <aside class="agent-panel">
+          <div class="agent-head">
+            <div>
+              <div class="panel-title">Agent Console</div>
+              <div class="context" id="agentContext">当前上下文：总览</div>
+            </div>
+            <div class="dot" id="agentDot"></div>
+          </div>
+
+          <div class="messages" id="messages">
+            <div class="message assistant">
+              <div class="message-label">Infobot</div>
+              <div>描述你要抓取的信息源，或在右侧选择失败记录后让我分析和修复。</div>
+            </div>
+          </div>
+
+          <div class="task-card" id="taskCard" hidden>
+            <div class="task-title">任务进度</div>
+            <div class="task-log" id="taskLog"></div>
+          </div>
+
+          <div class="composer">
+            <textarea id="agentInput" rows="3" placeholder="输入任务，例如：帮我为这个商品页创建价格信息源"></textarea>
+            <div class="composer-actions">
+              <button class="ghost" id="rejectBtn" hidden>取消</button>
+              <button class="ghost" id="editBtn" hidden>提出修改意见</button>
+              <button class="primary" id="approveBtn" hidden>确认</button>
+              <button class="primary" id="sendBtn">发送</button>
+            </div>
+          </div>
+        </aside>
+
+        <section class="workspace">
+          <nav class="tabs">
+            <button class="tab active" data-view="dashboard">总览</button>
+            <button class="tab" data-view="sources">信息源</button>
+            <button class="tab" data-view="jobs">定时任务</button>
+            <button class="tab" data-view="runs">运行记录</button>
+          </nav>
+
+          <section class="view active" id="dashboardView">
+            <div class="metrics" id="metrics"></div>
+            <div class="split">
+              <div>
+                <div class="section-head">最近运行</div>
+                <div class="list" id="recentRuns"></div>
+              </div>
+              <div>
+                <div class="section-head">异常信息源</div>
+                <div class="list" id="unhealthySources"></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="view" id="sourcesView">
+            <div class="section-head">信息源管理</div>
+            <div class="table" id="sourcesTable"></div>
+          </section>
+
+          <section class="view" id="jobsView">
+            <div class="section-head">定时任务</div>
+            <div class="table" id="jobsTable"></div>
+          </section>
+
+          <section class="view" id="runsView">
+            <div class="section-head">运行记录</div>
+            <div class="table" id="runsTable"></div>
+          </section>
+        </section>
+      </main>
+    </div>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>
